@@ -1,4 +1,5 @@
 * Version 2.3.0 (unreleased)
+ ** CBOR: Reject truncated data and duplicate map keys.
  ** Server: Add hints to registration and authentication requests, and preferred
     attestation formats to registration requests.
  ** Server: Add keyword-only timeout and allowed_algorithms constructor options.

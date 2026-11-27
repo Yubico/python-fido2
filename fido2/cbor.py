@@ -108,14 +108,11 @@ _SERIALIZERS: Sequence[tuple[type | UnionType, Callable[[Any], bytes]]] = [
 def _load_int(ai: int, data: bytes) -> tuple[int, bytes]:
     if ai < 24:
         return ai, data
-    elif ai == 24:
-        return data[0], data[1:]
-    elif ai == 25:
-        return struct.unpack_from(">H", data)[0], data[2:]
-    elif ai == 26:
-        return struct.unpack_from(">I", data)[0], data[4:]
-    elif ai == 27:
-        return struct.unpack_from(">Q", data)[0], data[8:]
+    elif ai <= 27:
+        size = 1 << (ai - 24)
+        if len(data) < size:
+            raise ValueError("Truncated CBOR integer or length")
+        return int.from_bytes(data[:size], "big"), data[size:]
     raise ValueError("Invalid additional information")
 
 
@@ -130,6 +127,8 @@ def _load_bool(ai: int, data: bytes) -> tuple[bool, bytes]:
 
 def _load_bytes(ai: int, data: bytes) -> tuple[bytes, bytes]:
     ln, data = _load_int(ai, data)
+    if len(data) < ln:
+        raise ValueError("Truncated CBOR string")
     return data[:ln], data[ln:]
 
 
@@ -152,6 +151,8 @@ def _load_map(ai: int, data: bytes) -> tuple[Mapping[CborType, CborType], bytes]
     values = {}
     for i in range(ln):
         k, data = decode_from(data)
+        if k in values:
+            raise ValueError("Duplicate CBOR map key")
         v, data = decode_from(data)
         values[k] = v
     return values, data
@@ -182,6 +183,8 @@ def decode_from(data: bytes) -> tuple[Any, bytes]:
     Additional data after a valid CBOR object is returned as well.
 
     :return: The decoded object, and any remaining data."""
+    if not data:
+        raise ValueError("Unexpected end of CBOR data")
     fb = data[0]
     return _DESERIALIZERS[fb >> 5](fb & 0b11111, data[1:])
 
