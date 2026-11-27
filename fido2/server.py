@@ -273,12 +273,14 @@ class Fido2Server:
         :param hints: Hints guiding the client's choice of authenticator.
         :param attestation_formats: Preferred attestation statement formats.
         :return: Registration data, internal state."""
-        if not self.allowed_algorithms:
+        algorithms = list(self.allowed_algorithms)
+        if not algorithms:
             raise ValueError("Server has no allowed algorithms.")
 
         challenge = _validata_challenge(challenge)
         descriptors = _wrap_credentials(credentials)
         state = self._make_internal_state(challenge, user_verification)
+        state["allowed_algorithms"] = [parameter.alg for parameter in algorithms]
         logger.debug(
             "Starting new registration, existing credentials: "
             + ", ".join(d.id.hex() for d in descriptors or [])
@@ -290,7 +292,7 @@ class Fido2Server:
                     rp=self.rp,
                     user=PublicKeyCredentialUserEntity.from_dict(user),
                     challenge=challenge,
-                    pub_key_cred_params=self.allowed_algorithms,
+                    pub_key_cred_params=algorithms,
                     timeout=self.timeout,
                     exclude_credentials=descriptors,
                     authenticator_selection=(
@@ -358,14 +360,21 @@ class Fido2Server:
                 "User verification required, but User Verified flag not set."
             )
 
+        auth_data = attestation_object.auth_data
+        assert auth_data.credential_data is not None  # noqa: S101
+        algorithms = state.get("allowed_algorithms")
+        if algorithms is None:
+            # Registration began before the offered algorithms were saved in state.
+            algorithms = [parameter.alg for parameter in self.allowed_algorithms]
+        if auth_data.credential_data.public_key[3] not in algorithms:
+            raise ValueError("Credential algorithm was not offered for registration.")
+
         if self.attestation not in (None, AttestationConveyancePreference.NONE):
             logger.debug(f"Verifying attestation of type {attestation_object.fmt}")
             self._verify_attestation(attestation_object, client_data.hash)
         # We simply ignore attestation if self.attestation == 'none', as not all
         # clients strip the attestation.
 
-        auth_data = attestation_object.auth_data
-        assert auth_data.credential_data is not None  # noqa: S101
         logger.info(
             "New credential registered: "
             + auth_data.credential_data.credential_id.hex()

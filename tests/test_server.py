@@ -1,3 +1,4 @@
+import json
 import logging
 import unittest
 import warnings
@@ -11,11 +12,14 @@ from fido2.server import Fido2Server, reject_cross_origin
 from fido2.utils import websafe_encode
 from fido2.webauthn import (
     AttestedCredentialData,
+    AttestationObject,
     AuthenticationResponse,
     AuthenticatorAssertionResponse,
+    AuthenticatorAttestationResponse,
     AuthenticatorData,
     CollectedClientData,
     PublicKeyCredentialRpEntity,
+    RegistrationResponse,
     UserVerificationRequirement,
 )
 
@@ -244,6 +248,48 @@ def test_empty_allowed_algorithms():
         server.register_begin(USER)
     options, _ = server.authenticate_begin()
     assert options["publicKey"]["rpId"] == "example.com"
+
+
+def _registration_response(rp, state, *, credential_data=None):
+    flags = AuthenticatorData.FLAG.UP
+    if credential_data is not None:
+        flags |= AuthenticatorData.FLAG.AT
+    auth_data = AuthenticatorData.create(rp.id_hash, flags, 0, credential_data or b"")
+    return RegistrationResponse(
+        raw_id=_CRED_ID,
+        response=AuthenticatorAttestationResponse(
+            client_data=CollectedClientData.create(
+                CollectedClientData.TYPE.CREATE,
+                state["challenge"],
+                "https://example.com",
+            ),
+            attestation_object=AttestationObject.create("none", auth_data, {}),
+        ),
+    )
+
+
+@pytest.mark.parametrize("legacy_state", [False, True])
+@pytest.mark.parametrize("offered", [False, True])
+def test_registration_algorithm_policy(legacy_state, offered):
+    rp = PublicKeyCredentialRpEntity(name="Example", id="example.com")
+    credential = AttestedCredentialData(_ATT_CRED_DATA)
+    alg = credential.public_key[3]
+    allowed = [alg] if offered else [-257]
+    server = Fido2Server(
+        rp, allowed_algorithms=allowed, verify_top_origin=reject_cross_origin
+    )
+    _, state = server.register_begin(USER)
+    response = _registration_response(rp, state, credential_data=credential)
+    if legacy_state:
+        del state["allowed_algorithms"]
+    else:
+        server.allowed_algorithms.clear()
+        state = json.loads(json.dumps(state))
+    if offered:
+        assert server.register_complete(state, response).credential_data == credential
+    else:
+        with pytest.raises(ValueError, match="Credential algorithm was not offered"):
+            server.register_complete(state, response)
 
 
 def test_default_algorithms_not_deprecated():
