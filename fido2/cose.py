@@ -71,6 +71,7 @@ class CoseKey(dict):
 
         :param public_key: Either an EC or RSA public key.
         :return: A CoseKey.
+        :raises TypeError: If the public key type does not match the algorithm.
         """
         raise NotImplementedError("Creation from cryptography not supported.")
 
@@ -169,7 +170,8 @@ class ES256(CoseKey):
 
     @classmethod
     def from_cryptography_key(cls, public_key):
-        assert isinstance(public_key, ec.EllipticCurvePublicKey)  # noqa: S101
+        if not isinstance(public_key, ec.EllipticCurvePublicKey):
+            raise TypeError("Expected an elliptic curve public key")
         pn = public_key.public_numbers()
         return cls(
             {
@@ -209,7 +211,8 @@ class ES384(CoseKey):
 
     @classmethod
     def from_cryptography_key(cls, public_key):
-        assert isinstance(public_key, ec.EllipticCurvePublicKey)  # noqa: S101
+        if not isinstance(public_key, ec.EllipticCurvePublicKey):
+            raise TypeError("Expected an elliptic curve public key")
         pn = public_key.public_numbers()
         return cls(
             {
@@ -240,7 +243,8 @@ class ES512(CoseKey):
 
     @classmethod
     def from_cryptography_key(cls, public_key):
-        assert isinstance(public_key, ec.EllipticCurvePublicKey)  # noqa: S101
+        if not isinstance(public_key, ec.EllipticCurvePublicKey):
+            raise TypeError("Expected an elliptic curve public key")
         pn = public_key.public_numbers()
         return cls(
             {
@@ -269,7 +273,8 @@ class RS256(CoseKey):
 
     @classmethod
     def from_cryptography_key(cls, public_key):
-        assert isinstance(public_key, rsa.RSAPublicKey)  # noqa: S101
+        if not isinstance(public_key, rsa.RSAPublicKey):
+            raise TypeError("Expected an RSA public key")
         pn = public_key.public_numbers()
         return cls({1: 3, 3: cls.ALGORITHM, -1: int2bytes(pn.n), -2: int2bytes(pn.e)})
 
@@ -292,7 +297,8 @@ class PS256(CoseKey):
 
     @classmethod
     def from_cryptography_key(cls, public_key):
-        assert isinstance(public_key, rsa.RSAPublicKey)  # noqa: S101
+        if not isinstance(public_key, rsa.RSAPublicKey):
+            raise TypeError("Expected an RSA public key")
         pn = public_key.public_numbers()
         return cls({1: 3, 3: cls.ALGORITHM, -1: int2bytes(pn.n), -2: int2bytes(pn.e)})
 
@@ -307,7 +313,8 @@ class EdDSA(CoseKey):
 
     @classmethod
     def from_cryptography_key(cls, public_key):
-        assert isinstance(public_key, ed25519.Ed25519PublicKey)  # noqa: S101
+        if not isinstance(public_key, ed25519.Ed25519PublicKey):
+            raise TypeError("Expected an Ed25519 public key")
         return cls(
             {
                 1: 1,
@@ -336,7 +343,8 @@ class Ed448(CoseKey):
 
     @classmethod
     def from_cryptography_key(cls, public_key):
-        assert isinstance(public_key, ed448.Ed448PublicKey)  # noqa: S101
+        if not isinstance(public_key, ed448.Ed448PublicKey):
+            raise TypeError("Expected an Ed448 public key")
         return cls(
             {
                 1: 1,
@@ -360,7 +368,8 @@ class RS1(CoseKey):
 
     @classmethod
     def from_cryptography_key(cls, public_key):
-        assert isinstance(public_key, rsa.RSAPublicKey)  # noqa: S101
+        if not isinstance(public_key, rsa.RSAPublicKey):
+            raise TypeError("Expected an RSA public key")
         pn = public_key.public_numbers()
         return cls({1: 3, 3: cls.ALGORITHM, -1: int2bytes(pn.n), -2: int2bytes(pn.e)})
 
@@ -378,7 +387,8 @@ class ES256K(CoseKey):
 
     @classmethod
     def from_cryptography_key(cls, public_key):
-        assert isinstance(public_key, ec.EllipticCurvePublicKey)  # noqa: S101
+        if not isinstance(public_key, ec.EllipticCurvePublicKey):
+            raise TypeError("Expected an elliptic curve public key")
         pn = public_key.public_numbers()
         return cls(
             {
@@ -491,7 +501,8 @@ if _mldsa:
 
         @classmethod
         def from_cryptography_key(cls, public_key):
-            assert isinstance(public_key, mldsa.MLDSA44PublicKey)  # noqa: S101
+            if not isinstance(public_key, mldsa.MLDSA44PublicKey):
+                raise TypeError("Expected an ML-DSA-44 public key")
             return cls(
                 {
                     1: 7,
@@ -511,7 +522,8 @@ if _mldsa:
 
         @classmethod
         def from_cryptography_key(cls, public_key):
-            assert isinstance(public_key, mldsa.MLDSA65PublicKey)  # noqa: S101
+            if not isinstance(public_key, mldsa.MLDSA65PublicKey):
+                raise TypeError("Expected an ML-DSA-65 public key")
             return cls(
                 {
                     1: 7,
@@ -531,7 +543,8 @@ if _mldsa:
 
         @classmethod
         def from_cryptography_key(cls, public_key):
-            assert isinstance(public_key, mldsa.MLDSA87PublicKey)  # noqa: S101
+            if not isinstance(public_key, mldsa.MLDSA87PublicKey):
+                raise TypeError("Expected an ML-DSA-87 public key")
             return cls(
                 {
                     1: 7,

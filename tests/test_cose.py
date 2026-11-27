@@ -31,6 +31,8 @@ from __future__ import absolute_import, unicode_literals
 import unittest
 from binascii import a2b_hex
 
+from cryptography.hazmat.primitives.asymmetric import ec
+
 from fido2 import cbor, cose
 from fido2.cose import ES256, ESP256, RS256, CoseKey, Ed25519, EdDSA, UnsupportedKey
 
@@ -48,6 +50,11 @@ _Ed25519_KEY = _EdDSA_KEY[0:4] + a2b_hex("32") + _EdDSA_KEY[5:]
 
 
 class TestCoseKey(unittest.TestCase):
+    def test_from_cryptography_key_rejects_wrong_key_type(self):
+        key = ec.generate_private_key(ec.SECP256R1()).public_key()
+        with self.assertRaisesRegex(TypeError, "Expected an RSA public key"):
+            RS256.from_cryptography_key(key)
+
     def test_ES256_parse_verify(self):
         key = CoseKey.parse(cbor.decode(_ES256_KEY))
         self.assertIsInstance(key, ES256)

@@ -96,7 +96,7 @@ def catch_builtins(f):
     def inner(*args, **kwargs):
         try:
             return f(*args, **kwargs)
-        except (ValueError, KeyError, IndexError) as e:
+        except (ValueError, TypeError, KeyError, IndexError) as e:
             raise InvalidData(e)
 
     return inner

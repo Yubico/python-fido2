@@ -5,6 +5,8 @@
  ** Server: Add keyword-only timeout and allowed_algorithms constructor options.
  ** Server: Enforce the credential algorithms offered at registration. Configure
     allowed_algorithms on Fido2Server rather than modifying pubKeyCredParams.
+ ** Server: Report missing credential data and malformed registration fields
+    as validation errors. Reject mismatched attestation key types explicitly.
  ** COSE: Deprecate CoseKey.supported_algorithms(). Server registration defaults
     are now defined by server.DEFAULT_ALLOWED_ALGORITHMS, retaining their existing
     preference order.

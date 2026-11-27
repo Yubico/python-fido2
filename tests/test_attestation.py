@@ -52,7 +52,13 @@ from fido2.attestation import (
     verify_x509_chain,
 )
 from fido2.ctap2.base import AttestationResponse
-from fido2.webauthn import AuthenticatorData
+from fido2.webauthn import AttestationObject, AuthenticatorData
+
+
+def test_attestation_object_requires_mapping_statement():
+    auth_data = AuthenticatorData.create(bytes(32), AuthenticatorData.FLAG.UP, 0)
+    with pytest.raises(ValueError, match="Attestation statement must be a mapping"):
+        AttestationObject.create("none", auth_data, [])
 
 
 class _LegacyCertificate:
@@ -393,6 +399,9 @@ ee18128ed50dd7a855e54d2459db005""".replace("\n", "")
         res = attestation.verify(statement, auth_data, client_param)
         self.assertEqual(res.attestation_type, AttestationType.BASIC)
         self.assertEqual(len(res.trust_path), 1)
+
+        with pytest.raises(InvalidData, match="Expected an RSA public key"):
+            attestation.verify(dict(statement, alg=-257), auth_data, client_param)
 
         statement["sig"] = b"a" * len(statement["sig"])
         with self.assertRaises(InvalidSignature):

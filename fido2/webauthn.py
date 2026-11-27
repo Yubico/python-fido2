@@ -301,9 +301,12 @@ class AttestationObject(bytes):  # , Mapping[str, Any]):
         super().__init__()
 
         data = cast(Mapping[str, Any], cbor.decode(bytes(self)))
+        statement = data["attStmt"]
+        if not isinstance(statement, Mapping):
+            raise ValueError("Attestation statement must be a mapping")
         object.__setattr__(self, "fmt", data["fmt"])
         object.__setattr__(self, "auth_data", AuthenticatorData(data["authData"]))
-        object.__setattr__(self, "att_stmt", data["attStmt"])
+        object.__setattr__(self, "att_stmt", statement)
 
     def __str__(self):  # Override default implementation from bytes.
         return repr(self)
@@ -591,6 +594,8 @@ class AuthenticationExtensionsClientOutputs(Mapping[str, Any]):
     """
 
     def __init__(self, outputs: Mapping[str, Any] = {}):
+        if not isinstance(outputs, Mapping):
+            raise ValueError("Client extension results must be a mapping")
         self._members = {k: v for k, v in outputs.items() if v is not None}
 
     def __iter__(self):

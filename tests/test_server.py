@@ -292,6 +292,30 @@ def test_registration_algorithm_policy(legacy_state, offered):
             server.register_complete(state, response)
 
 
+def test_registration_requires_credential_data():
+    rp = PublicKeyCredentialRpEntity(name="Example", id="example.com")
+    server = Fido2Server(
+        rp,
+        attestation="direct",
+        verify_attestation=lambda *_: pytest.fail("Attestation verifier was called"),
+        verify_top_origin=reject_cross_origin,
+    )
+    _, state = server.register_begin(USER)
+    with pytest.raises(ValueError, match="Missing credential data"):
+        server.register_complete(state, _registration_response(rp, state))
+
+
+def test_registration_requires_mapping_extension_results():
+    rp = PublicKeyCredentialRpEntity(name="Example", id="example.com")
+    server = Fido2Server(rp, verify_top_origin=reject_cross_origin)
+    _, state = server.register_begin(USER)
+    credential = AttestedCredentialData(_ATT_CRED_DATA)
+    response = dict(_registration_response(rp, state, credential_data=credential))
+    response["clientExtensionResults"] = "invalid"
+    with pytest.raises(ValueError, match="Client extension results must be a mapping"):
+        server.register_complete(state, response)
+
+
 def test_default_algorithms_not_deprecated():
     rp = PublicKeyCredentialRpEntity(name="Example", id="example.com")
     with warnings.catch_warnings():

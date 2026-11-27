@@ -361,7 +361,8 @@ class Fido2Server:
             )
 
         auth_data = attestation_object.auth_data
-        assert auth_data.credential_data is not None  # noqa: S101
+        if auth_data.credential_data is None:
+            raise ValueError("Missing credential data in registration response.")
         algorithms = state.get("allowed_algorithms")
         if algorithms is None:
             # Registration began before the offered algorithms were saved in state.
