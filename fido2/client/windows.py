@@ -86,6 +86,7 @@ from .win_api import (
     WebAuthNHmacSecretSalt,
     WebAuthNHmacSecretSaltValues,
     WebAuthNLargeBlobOperation,
+    WebAuthNLargeBlobStatus,
     WebAuthNLargeBlobSupport,
     WebAuthNMakeCredentialOptions,
     WebAuthNRpEntityInformation,
@@ -111,6 +112,41 @@ def _wrap_ext(key, value):
     if key in _extension_output_types:
         return _extension_output_types[key].from_dict(value)
     return value
+
+
+def _large_blob_outputs(
+    assertion: WebAuthNAssertion, operation: WebAuthNLargeBlobOperation
+) -> dict[str, Any] | None:
+    if operation not in (
+        WebAuthNLargeBlobOperation.GET,
+        WebAuthNLargeBlobOperation.SET,
+    ):
+        return None
+
+    code = (
+        assertion.dwCredLargeBlobStatus
+        if assertion.dwVersion >= 2
+        else WebAuthNLargeBlobStatus.NONE
+    )
+    try:
+        status = WebAuthNLargeBlobStatus(code)
+    except ValueError:
+        logger.warning(
+            "Windows largeBlob %s returned unknown status %d", operation.name, code
+        )
+    else:
+        if status == WebAuthNLargeBlobStatus.SUCCESS:
+            if operation == WebAuthNLargeBlobOperation.GET:
+                return {"blob": assertion.cred_large_blob}
+            return {"written": True}
+        is_error = status in (
+            WebAuthNLargeBlobStatus.PLATFORM_ERROR,
+            WebAuthNLargeBlobStatus.AUTHENTICATOR_ERROR,
+        )
+        log = logger.warning if is_error else logger.debug
+        log("Windows largeBlob %s returned %s", operation.name, status.name)
+
+    return {} if operation == WebAuthNLargeBlobOperation.GET else {"written": False}
 
 
 class CancelThread(Thread):
@@ -395,7 +431,7 @@ class WindowsClient(WebAuthnClient):
             if lg_blob:
                 if lg_blob.read:
                     large_blob_operation = WebAuthNLargeBlobOperation.GET
-                else:
+                elif lg_blob.write is not None:
                     large_blob = lg_blob.write
                     large_blob_operation = WebAuthNLargeBlobOperation.SET
 
@@ -488,13 +524,9 @@ class WindowsClient(WebAuthnClient):
                     if secret.second:
                         result["output2"] = secret.second
                     extension_outputs["hmacGetSecret"] = result
-            if obj.dwVersion >= 2 and obj.dwCredLargeBlobStatus != 0:
-                if options.extensions["largeBlob"].get("read", False):
-                    extension_outputs["largeBlob"] = {"blob": obj.cred_large_blob}
-                else:
-                    extension_outputs["largeBlob"] = {
-                        "written": obj.dwCredLargeBlobStatus == 1
-                    }
+        large_blob_outputs = _large_blob_outputs(obj, large_blob_operation)
+        if large_blob_outputs is not None:
+            extension_outputs["largeBlob"] = large_blob_outputs
 
         credential = {
             "type": obj.Credential.pwszCredentialType,

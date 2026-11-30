@@ -1,4 +1,6 @@
 * Version 2.3.0 (unreleased)
+ ** Windows: Report largeBlob operation failures without failing authentication
+    or returning a failed read as an empty blob.
  ** CBOR: Reject truncated data and duplicate map keys.
  ** Server: Add hints to registration and authentication requests, and preferred
     attestation formats to registration requests.
