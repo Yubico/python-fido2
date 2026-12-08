@@ -29,7 +29,6 @@ from __future__ import annotations
 
 from cryptography import x509
 from cryptography.exceptions import InvalidSignature as _InvalidSignature
-from cryptography.hazmat.backends import default_backend
 
 from ..cose import CoseKey
 from .base import (
@@ -90,7 +89,7 @@ class PackedAttestation(Attestation):
         x5c = statement.get("x5c")
         assert auth_data.credential_data is not None  # noqa: S101
         if x5c:
-            cert = x509.load_der_x509_certificate(x5c[0], default_backend())
+            cert = x509.load_der_x509_certificate(x5c[0])
             _validate_packed_cert(cert, auth_data.credential_data.aaguid)
 
             pub_key = CoseKey.for_alg(alg).from_cryptography_key(cert.public_key())

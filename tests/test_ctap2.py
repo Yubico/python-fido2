@@ -29,7 +29,6 @@ import unittest
 from typing import Any, Mapping, cast
 from unittest import mock
 
-from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives.asymmetric import ec
 from fido2 import cbor
 from fido2.attestation import Attestation
@@ -288,9 +287,7 @@ class TestClientPin(unittest.TestCase):
         ctap.info.options = {"clientPin": True}
         prot = ClientPin(ctap, PinProtocolV1())
 
-        patched_generate.return_value = ec.derive_private_key(
-            EC_PRIV, ec.SECP256R1(), default_backend()
-        )
+        patched_generate.return_value = ec.derive_private_key(EC_PRIV, ec.SECP256R1())
 
         ctap.client_pin.return_value = {
             1: {1: 2, 3: -25, -1: 1, -2: DEV_PUB_X, -3: DEV_PUB_Y}

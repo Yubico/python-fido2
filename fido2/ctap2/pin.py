@@ -35,7 +35,6 @@ from enum import IntEnum, IntFlag, unique
 from threading import Event
 from typing import Any, Callable, ClassVar, Mapping
 
-from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
@@ -109,8 +108,7 @@ class PinProtocolV1(PinProtocol):
         return sha256(z)
 
     def encapsulate(self, peer_cose_key):
-        be = default_backend()
-        sk = ec.generate_private_key(ec.SECP256R1(), be)
+        sk = ec.generate_private_key(ec.SECP256R1())
         pn = sk.public_key().public_numbers()
         key_agreement = {
             1: 2,
@@ -122,13 +120,12 @@ class PinProtocolV1(PinProtocol):
 
         x = bytes2int(peer_cose_key[-2])
         y = bytes2int(peer_cose_key[-3])
-        pk = ec.EllipticCurvePublicNumbers(x, y, ec.SECP256R1()).public_key(be)
+        pk = ec.EllipticCurvePublicNumbers(x, y, ec.SECP256R1()).public_key()
         shared_secret = self.kdf(sk.exchange(ec.ECDH(), pk))  # x-coordinate, 32b
         return key_agreement, shared_secret
 
     def _get_cipher_v1(self, secret):
-        be = default_backend()
-        return Cipher(algorithms.AES(secret), modes.CBC(PinProtocolV1.IV), be)
+        return Cipher(algorithms.AES(secret), modes.CBC(PinProtocolV1.IV))
 
     def encrypt(self, key, plaintext):
         cipher = self._get_cipher_v1(key)
@@ -163,26 +160,22 @@ class PinProtocolV2(PinProtocolV1):
     HKDF_INFO_AES = b"CTAP2 AES key"
 
     def kdf(self, z):
-        be = default_backend()
         hmac_key = HKDF(
             algorithm=hashes.SHA256(),
             length=32,
             salt=PinProtocolV2.HKDF_SALT,
             info=PinProtocolV2.HKDF_INFO_HMAC,
-            backend=be,
         ).derive(z)
         aes_key = HKDF(
             algorithm=hashes.SHA256(),
             length=32,
             salt=PinProtocolV2.HKDF_SALT,
             info=PinProtocolV2.HKDF_INFO_AES,
-            backend=be,
         ).derive(z)
         return hmac_key + aes_key
 
     def _get_cipher_v2(self, secret, iv):
-        be = default_backend()
-        return Cipher(algorithms.AES(secret), modes.CBC(iv), be)
+        return Cipher(algorithms.AES(secret), modes.CBC(iv))
 
     def encrypt(self, key, plaintext):
         aes_key = key[32:]

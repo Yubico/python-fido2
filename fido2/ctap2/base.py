@@ -34,7 +34,6 @@ from enum import IntEnum, unique
 from threading import Event
 from typing import Any, Callable, Mapping, cast
 
-from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
@@ -123,16 +122,14 @@ class Info(_CborDataObject):
             return None
 
         iv, ct = encrypted[:16], encrypted[16:]
-        be = default_backend()
         secret = HKDF(
             algorithm=hashes.SHA256(),
             length=16,
             salt=b"\0" * 32,
             info=info,
-            backend=be,
         ).derive(pin_token)
 
-        dec = Cipher(algorithms.AES(secret), modes.CBC(iv), be).decryptor()
+        dec = Cipher(algorithms.AES(secret), modes.CBC(iv)).decryptor()
         return dec.update(ct) + dec.finalize()
 
     def get_identifier(self, pin_token: bytes) -> bytes | None:

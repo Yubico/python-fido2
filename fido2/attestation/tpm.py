@@ -36,7 +36,6 @@ from typing import TypeAlias, cast
 
 from cryptography import x509
 from cryptography.exceptions import InvalidSignature as _InvalidSignature
-from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 
@@ -450,14 +449,14 @@ class TpmPublicFormat:
         if self.sign_alg == TpmAlgAsym.RSA:
             exponent = cast(TpmsRsaParms, self.parameters).exponent
             modulus = bytes2int(cast(Tpm2bPublicKeyRsa, self.unique))
-            return rsa.RSAPublicNumbers(exponent, modulus).public_key(default_backend())
+            return rsa.RSAPublicNumbers(exponent, modulus).public_key()
         elif self.sign_alg == TpmAlgAsym.ECC:
             unique = cast(TpmsEccPoint, self.unique)
             return ec.EllipticCurvePublicNumbers(
                 bytes2int(unique.x),
                 bytes2int(unique.y),
                 cast(TpmsEccParms, self.parameters).curve_id.to_curve(),
-            ).public_key(default_backend())
+            ).public_key()
 
         raise NotImplementedError(f"public_key not implemented for {self.sign_alg!r}")
 
@@ -478,7 +477,7 @@ class TpmPublicFormat:
         """
         output = struct.pack("!H", self.name_alg)
 
-        digest = hashes.Hash(self.name_alg._hash_alg(), backend=default_backend())
+        digest = hashes.Hash(self.name_alg._hash_alg())
         digest.update(self.data)
         output += digest.finalize()
 
@@ -515,7 +514,7 @@ class TpmAttestation(Attestation):
         alg = statement["alg"]
         x5c = statement["x5c"]
         cert_info = statement["certInfo"]
-        cert = x509.load_der_x509_certificate(x5c[0], default_backend())
+        cert = x509.load_der_x509_certificate(x5c[0])
         _validate_tpm_cert(cert)
 
         pub_key = CoseKey.for_alg(alg).from_cryptography_key(cert.public_key())
@@ -549,7 +548,7 @@ class TpmAttestation(Attestation):
             # using the hash algorithm employed in "alg".
             att_to_be_signed = auth_data + client_data_hash
             hash_alg = pub_key._HASH_ALG  # type: ignore
-            digest = hashes.Hash(hash_alg, backend=default_backend())
+            digest = hashes.Hash(hash_alg)
             digest.update(att_to_be_signed)
             data = digest.finalize()
 

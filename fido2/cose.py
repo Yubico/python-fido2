@@ -38,7 +38,6 @@ from . import arkg
 from .utils import bytes2int, int2bytes
 
 if TYPE_CHECKING:
-    # This type isn't available on cryptography <40.
     from cryptography.hazmat.primitives.asymmetric.types import PublicKeyTypes
 
 
@@ -166,7 +165,7 @@ class ES256(CoseKey):
             raise ValueError("Unsupported elliptic curve")
         ec.EllipticCurvePublicNumbers(
             bytes2int(self[-2]), bytes2int(self[-3]), ec.SECP256R1()
-        ).public_key(_backend).verify(signature, message, ec.ECDSA(self._HASH_ALG))
+        ).public_key().verify(signature, message, ec.ECDSA(self._HASH_ALG))
 
     @classmethod
     def from_cryptography_key(cls, public_key):
@@ -207,7 +206,7 @@ class ES384(CoseKey):
             raise ValueError("Unsupported elliptic curve")
         ec.EllipticCurvePublicNumbers(
             bytes2int(self[-2]), bytes2int(self[-3]), ec.SECP384R1()
-        ).public_key(_backend).verify(signature, message, ec.ECDSA(self._HASH_ALG))
+        ).public_key().verify(signature, message, ec.ECDSA(self._HASH_ALG))
 
     @classmethod
     def from_cryptography_key(cls, public_key):
@@ -239,7 +238,7 @@ class ES512(CoseKey):
             raise ValueError("Unsupported elliptic curve")
         ec.EllipticCurvePublicNumbers(
             bytes2int(self[-2]), bytes2int(self[-3]), ec.SECP521R1()
-        ).public_key(_backend).verify(signature, message, ec.ECDSA(self._HASH_ALG))
+        ).public_key().verify(signature, message, ec.ECDSA(self._HASH_ALG))
 
     @classmethod
     def from_cryptography_key(cls, public_key):
@@ -267,9 +266,10 @@ class RS256(CoseKey):
     _HASH_ALG = hashes.SHA256()
 
     def verify(self, message, signature):
-        rsa.RSAPublicNumbers(bytes2int(self[-2]), bytes2int(self[-1])).public_key(
-            _backend
-        ).verify(signature, message, padding.PKCS1v15(), self._HASH_ALG)
+        key = rsa.RSAPublicNumbers(
+            bytes2int(self[-2]), bytes2int(self[-1])
+        ).public_key()
+        key.verify(signature, message, padding.PKCS1v15(), self._HASH_ALG)
 
     @classmethod
     def from_cryptography_key(cls, public_key):
@@ -284,9 +284,10 @@ class PS256(CoseKey):
     _HASH_ALG = hashes.SHA256()
 
     def verify(self, message, signature):
-        rsa.RSAPublicNumbers(bytes2int(self[-2]), bytes2int(self[-1])).public_key(
-            _backend
-        ).verify(
+        key = rsa.RSAPublicNumbers(
+            bytes2int(self[-2]), bytes2int(self[-1])
+        ).public_key()
+        key.verify(
             signature,
             message,
             padding.PSS(
@@ -362,9 +363,10 @@ class RS1(CoseKey):
     _HASH_ALG = hashes.SHA1()  # noqa: S303
 
     def verify(self, message, signature):
-        rsa.RSAPublicNumbers(bytes2int(self[-2]), bytes2int(self[-1])).public_key(
-            _backend
-        ).verify(signature, message, padding.PKCS1v15(), self._HASH_ALG)
+        key = rsa.RSAPublicNumbers(
+            bytes2int(self[-2]), bytes2int(self[-1])
+        ).public_key()
+        key.verify(signature, message, padding.PKCS1v15(), self._HASH_ALG)
 
     @classmethod
     def from_cryptography_key(cls, public_key):
@@ -383,7 +385,7 @@ class ES256K(CoseKey):
             raise ValueError("Unsupported elliptic curve")
         ec.EllipticCurvePublicNumbers(
             bytes2int(self[-2]), bytes2int(self[-3]), ec.SECP256K1()
-        ).public_key(_backend).verify(signature, message, ec.ECDSA(self._HASH_ALG))
+        ).public_key().verify(signature, message, ec.ECDSA(self._HASH_ALG))
 
     @classmethod
     def from_cryptography_key(cls, public_key):

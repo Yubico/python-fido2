@@ -1,4 +1,6 @@
 * Version 2.3.0 (unreleased)
+ ** Require cryptography 40 or later and use its certificate issuer verification
+    for all attestation chains.
  ** Windows: Report largeBlob operation failures without failing authentication
     or returning a failed read as an empty blob.
  ** CBOR: Reject truncated data and duplicate map keys.
@@ -24,8 +26,6 @@
     them now.
  ** ARKG: Update references to draft-bradleylundberg-cfrg-arkg-11. The optional
     derived key algorithm (-3) of an ARKG public seed may now be omitted.
- ** Attestation: Use cryptography's certificate issuer verification when available,
-    supporting additional signature algorithms while retaining the legacy fallback.
  ** MDS: Allow omitted userVerificationDetails and attachmentHint fields, as
     specified in Metadata Statement 3.1.1.
  ** Drop support for Python 3.10, which is end-of-life. Python 3.11 or later is

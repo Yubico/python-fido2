@@ -49,7 +49,6 @@ from typing import (
     overload,
 )
 
-from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives import hashes, hmac
 
 __all__ = [
@@ -71,7 +70,7 @@ def sha256(data: bytes) -> bytes:
     :param data: The input data to hash.
     :return: The resulting hash.
     """
-    h = hashes.Hash(hashes.SHA256(), default_backend())
+    h = hashes.Hash(hashes.SHA256())
     h.update(data)
     return h.finalize()
 
@@ -83,7 +82,7 @@ def hmac_sha256(key: bytes, data: bytes) -> bytes:
     :param data: The input data to hash.
     :return: The resulting hash.
     """
-    h = hmac.HMAC(key, hashes.SHA256(), default_backend())
+    h = hmac.HMAC(key, hashes.SHA256())
     h.update(data)
     return h.finalize()
 

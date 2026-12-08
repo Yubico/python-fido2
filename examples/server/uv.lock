@@ -197,7 +197,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "cryptography", specifier = ">=2.6,!=35,<53" },
+    { name = "cryptography", specifier = ">=40,<54" },
     { name = "pyscard", marker = "extra == 'pcsc'", specifier = ">=1.9,<3" },
 ]
 provides-extras = ["pcsc"]

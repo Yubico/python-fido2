@@ -29,7 +29,6 @@ from __future__ import annotations
 
 from cryptography import x509
 from cryptography.exceptions import InvalidSignature as _InvalidSignature
-from cryptography.hazmat.backends import default_backend
 
 from ..cose import ES256
 from .base import (
@@ -65,7 +64,7 @@ class FidoU2FAttestation(Attestation):
         app_param, client_param, key_handle, public_key, cert_bytes, signature
     ):
         m = b"\0" + app_param + client_param + key_handle + public_key
-        cert = x509.load_der_x509_certificate(cert_bytes, default_backend())
+        cert = x509.load_der_x509_certificate(cert_bytes)
         try:
             ES256.from_cryptography_key(cert.public_key()).verify(m, signature)
         except _InvalidSignature:
