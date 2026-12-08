@@ -1,4 +1,4 @@
-* Version 2.3.0 (unreleased)
+* Version 2.3.0 (released 2026-12-08)
  ** Require cryptography 40 or later and use its certificate issuer verification
     for all attestation chains.
  ** Windows: Report largeBlob operation failures without failing authentication
