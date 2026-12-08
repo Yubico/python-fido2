@@ -38,27 +38,17 @@ from base64 import urlsafe_b64decode, urlsafe_b64encode
 from dataclasses import Field, fields
 from io import BytesIO
 from typing import (
-    TYPE_CHECKING,
     Any,
     ClassVar,
     Hashable,
     Mapping,
+    Self,
     Sequence,
     TypeVar,
     get_type_hints,
     overload,
 )
 
-if TYPE_CHECKING:
-    import sys
-
-    if sys.version_info >= (3, 11):
-        from typing import Self
-    else:
-        # Fallback for Python 3.10 and earlier
-        Self = TypeVar("Self", bound="_DataClassMapping")
-
-from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives import hashes, hmac
 
 __all__ = [
@@ -80,7 +70,7 @@ def sha256(data: bytes) -> bytes:
     :param data: The input data to hash.
     :return: The resulting hash.
     """
-    h = hashes.Hash(hashes.SHA256(), default_backend())
+    h = hashes.Hash(hashes.SHA256())
     h.update(data)
     return h.finalize()
 
@@ -92,7 +82,7 @@ def hmac_sha256(key: bytes, data: bytes) -> bytes:
     :param data: The input data to hash.
     :return: The resulting hash.
     """
-    h = hmac.HMAC(key, hashes.SHA256(), default_backend())
+    h = hmac.HMAC(key, hashes.SHA256())
     h.update(data)
     return h.finalize()
 

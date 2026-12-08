@@ -30,7 +30,6 @@ from __future__ import annotations
 import json
 
 from cryptography import x509
-from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives.constant_time import bytes_eq
 
 from ..cose import CoseKey
@@ -63,7 +62,7 @@ class AndroidSafetynetAttestation(Attestation):
 
         data = json.loads(header.decode("utf8"))
         x5c = [websafe_decode(x) for x in data["x5c"]]
-        cert = x509.load_der_x509_certificate(x5c[0], default_backend())
+        cert = x509.load_der_x509_certificate(x5c[0])
 
         cn = cert.subject.get_attributes_for_oid(x509.NameOID.COMMON_NAME)
         if cn[0].value != "attest.android.com":

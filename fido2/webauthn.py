@@ -30,7 +30,7 @@ from __future__ import annotations
 import json
 import struct
 from dataclasses import dataclass, field
-from enum import Enum, EnumMeta, IntFlag, unique
+from enum import EnumMeta, IntFlag, StrEnum, unique
 from typing import Any, Mapping, Sequence, cast
 
 from . import cbor
@@ -301,9 +301,12 @@ class AttestationObject(bytes):  # , Mapping[str, Any]):
         super().__init__()
 
         data = cast(Mapping[str, Any], cbor.decode(bytes(self)))
+        statement = data["attStmt"]
+        if not isinstance(statement, Mapping):
+            raise ValueError("Attestation statement must be a mapping")
         object.__setattr__(self, "fmt", data["fmt"])
         object.__setattr__(self, "auth_data", AuthenticatorData(data["authData"]))
-        object.__setattr__(self, "att_stmt", data["attStmt"])
+        object.__setattr__(self, "att_stmt", statement)
 
     def __str__(self):  # Override default implementation from bytes.
         return repr(self)
@@ -354,16 +357,11 @@ class _StringEnumMeta(EnumMeta):
             return cls._get_value(value)
 
 
-# TODO: Python 3.11 use StrEnum, instead of "str, Enum" remove custom __str__().
-class _StringEnum(str, Enum, metaclass=_StringEnumMeta):
+class _StringEnum(StrEnum, metaclass=_StringEnumMeta):
     """Enum of strings for WebAuthn types.
 
     Unrecognized values are treated as missing.
     """
-
-    # Needed in Python 3.15, can be removed when StrEnum is available.
-    def __str__(self):
-        return self.value
 
 
 @dataclass(init=False, frozen=True)
@@ -378,6 +376,7 @@ class CollectedClientData(bytes):
     challenge: bytes
     origin: str
     cross_origin: bool = False
+    top_origin: str | None = None
 
     def __init__(self, _: bytes):
         super().__init__()
@@ -387,6 +386,7 @@ class CollectedClientData(bytes):
         object.__setattr__(self, "challenge", websafe_decode(self._data["challenge"]))
         object.__setattr__(self, "origin", self._data["origin"])
         object.__setattr__(self, "cross_origin", self._data.get("crossOrigin", False))
+        object.__setattr__(self, "top_origin", self._data.get("topOrigin"))
 
     @classmethod
     def create(
@@ -395,12 +395,16 @@ class CollectedClientData(bytes):
         challenge: bytes | str,
         origin: str,
         cross_origin: bool = False,
+        top_origin: str | None = None,
         **kwargs,
     ) -> CollectedClientData:
         if isinstance(challenge, bytes):
             encoded_challenge = websafe_encode(challenge)
         else:
             encoded_challenge = challenge
+
+        if top_origin is not None:
+            kwargs["topOrigin"] = top_origin
 
         return cls(
             json.dumps(
@@ -590,6 +594,8 @@ class AuthenticationExtensionsClientOutputs(Mapping[str, Any]):
     """
 
     def __init__(self, outputs: Mapping[str, Any] = {}):
+        if not isinstance(outputs, Mapping):
+            raise ValueError("Client extension results must be a mapping")
         self._members = {k: v for k, v in outputs.items() if v is not None}
 
     def __iter__(self):

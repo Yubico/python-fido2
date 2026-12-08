@@ -27,6 +27,7 @@
 
 from __future__ import annotations
 
+import warnings
 from typing import TYPE_CHECKING, Any, Mapping, Sequence, Tuple, TypeVar
 
 from cryptography.hazmat.backends import default_backend
@@ -37,7 +38,6 @@ from . import arkg
 from .utils import bytes2int, int2bytes
 
 if TYPE_CHECKING:
-    # This type isn't available on cryptography <40.
     from cryptography.hazmat.primitives.asymmetric.types import PublicKeyTypes
 
 
@@ -70,6 +70,7 @@ class CoseKey(dict):
 
         :param public_key: Either an EC or RSA public key.
         :return: A CoseKey.
+        :raises TypeError: If the public key type does not match the algorithm.
         """
         raise NotImplementedError("Creation from cryptography not supported.")
 
@@ -121,7 +122,18 @@ class CoseKey(dict):
 
     @staticmethod
     def supported_algorithms() -> Sequence[int]:
-        """Get a list of all supported algorithm identifiers"""
+        """Return the legacy registration algorithm preference list.
+
+        .. deprecated:: 2.3
+           Use ``fido2.server.DEFAULT_ALLOWED_ALGORITHMS`` for server defaults.
+           This list does not enumerate all supported verification algorithms.
+        """
+        warnings.warn(
+            "CoseKey.supported_algorithms() is deprecated and will be removed in "
+            "3.0. Use fido2.server.DEFAULT_ALLOWED_ALGORITHMS for server defaults.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         algs: list[type[CoseKey]] = [
             ES256,
             EdDSA,
@@ -153,11 +165,12 @@ class ES256(CoseKey):
             raise ValueError("Unsupported elliptic curve")
         ec.EllipticCurvePublicNumbers(
             bytes2int(self[-2]), bytes2int(self[-3]), ec.SECP256R1()
-        ).public_key(_backend).verify(signature, message, ec.ECDSA(self._HASH_ALG))
+        ).public_key().verify(signature, message, ec.ECDSA(self._HASH_ALG))
 
     @classmethod
     def from_cryptography_key(cls, public_key):
-        assert isinstance(public_key, ec.EllipticCurvePublicKey)  # noqa: S101
+        if not isinstance(public_key, ec.EllipticCurvePublicKey):
+            raise TypeError("Expected an elliptic curve public key")
         pn = public_key.public_numbers()
         return cls(
             {
@@ -193,11 +206,12 @@ class ES384(CoseKey):
             raise ValueError("Unsupported elliptic curve")
         ec.EllipticCurvePublicNumbers(
             bytes2int(self[-2]), bytes2int(self[-3]), ec.SECP384R1()
-        ).public_key(_backend).verify(signature, message, ec.ECDSA(self._HASH_ALG))
+        ).public_key().verify(signature, message, ec.ECDSA(self._HASH_ALG))
 
     @classmethod
     def from_cryptography_key(cls, public_key):
-        assert isinstance(public_key, ec.EllipticCurvePublicKey)  # noqa: S101
+        if not isinstance(public_key, ec.EllipticCurvePublicKey):
+            raise TypeError("Expected an elliptic curve public key")
         pn = public_key.public_numbers()
         return cls(
             {
@@ -224,11 +238,12 @@ class ES512(CoseKey):
             raise ValueError("Unsupported elliptic curve")
         ec.EllipticCurvePublicNumbers(
             bytes2int(self[-2]), bytes2int(self[-3]), ec.SECP521R1()
-        ).public_key(_backend).verify(signature, message, ec.ECDSA(self._HASH_ALG))
+        ).public_key().verify(signature, message, ec.ECDSA(self._HASH_ALG))
 
     @classmethod
     def from_cryptography_key(cls, public_key):
-        assert isinstance(public_key, ec.EllipticCurvePublicKey)  # noqa: S101
+        if not isinstance(public_key, ec.EllipticCurvePublicKey):
+            raise TypeError("Expected an elliptic curve public key")
         pn = public_key.public_numbers()
         return cls(
             {
@@ -251,13 +266,15 @@ class RS256(CoseKey):
     _HASH_ALG = hashes.SHA256()
 
     def verify(self, message, signature):
-        rsa.RSAPublicNumbers(bytes2int(self[-2]), bytes2int(self[-1])).public_key(
-            _backend
-        ).verify(signature, message, padding.PKCS1v15(), self._HASH_ALG)
+        key = rsa.RSAPublicNumbers(
+            bytes2int(self[-2]), bytes2int(self[-1])
+        ).public_key()
+        key.verify(signature, message, padding.PKCS1v15(), self._HASH_ALG)
 
     @classmethod
     def from_cryptography_key(cls, public_key):
-        assert isinstance(public_key, rsa.RSAPublicKey)  # noqa: S101
+        if not isinstance(public_key, rsa.RSAPublicKey):
+            raise TypeError("Expected an RSA public key")
         pn = public_key.public_numbers()
         return cls({1: 3, 3: cls.ALGORITHM, -1: int2bytes(pn.n), -2: int2bytes(pn.e)})
 
@@ -267,9 +284,10 @@ class PS256(CoseKey):
     _HASH_ALG = hashes.SHA256()
 
     def verify(self, message, signature):
-        rsa.RSAPublicNumbers(bytes2int(self[-2]), bytes2int(self[-1])).public_key(
-            _backend
-        ).verify(
+        key = rsa.RSAPublicNumbers(
+            bytes2int(self[-2]), bytes2int(self[-1])
+        ).public_key()
+        key.verify(
             signature,
             message,
             padding.PSS(
@@ -280,7 +298,8 @@ class PS256(CoseKey):
 
     @classmethod
     def from_cryptography_key(cls, public_key):
-        assert isinstance(public_key, rsa.RSAPublicKey)  # noqa: S101
+        if not isinstance(public_key, rsa.RSAPublicKey):
+            raise TypeError("Expected an RSA public key")
         pn = public_key.public_numbers()
         return cls({1: 3, 3: cls.ALGORITHM, -1: int2bytes(pn.n), -2: int2bytes(pn.e)})
 
@@ -295,7 +314,8 @@ class EdDSA(CoseKey):
 
     @classmethod
     def from_cryptography_key(cls, public_key):
-        assert isinstance(public_key, ed25519.Ed25519PublicKey)  # noqa: S101
+        if not isinstance(public_key, ed25519.Ed25519PublicKey):
+            raise TypeError("Expected an Ed25519 public key")
         return cls(
             {
                 1: 1,
@@ -324,7 +344,8 @@ class Ed448(CoseKey):
 
     @classmethod
     def from_cryptography_key(cls, public_key):
-        assert isinstance(public_key, ed448.Ed448PublicKey)  # noqa: S101
+        if not isinstance(public_key, ed448.Ed448PublicKey):
+            raise TypeError("Expected an Ed448 public key")
         return cls(
             {
                 1: 1,
@@ -342,13 +363,15 @@ class RS1(CoseKey):
     _HASH_ALG = hashes.SHA1()  # noqa: S303
 
     def verify(self, message, signature):
-        rsa.RSAPublicNumbers(bytes2int(self[-2]), bytes2int(self[-1])).public_key(
-            _backend
-        ).verify(signature, message, padding.PKCS1v15(), self._HASH_ALG)
+        key = rsa.RSAPublicNumbers(
+            bytes2int(self[-2]), bytes2int(self[-1])
+        ).public_key()
+        key.verify(signature, message, padding.PKCS1v15(), self._HASH_ALG)
 
     @classmethod
     def from_cryptography_key(cls, public_key):
-        assert isinstance(public_key, rsa.RSAPublicKey)  # noqa: S101
+        if not isinstance(public_key, rsa.RSAPublicKey):
+            raise TypeError("Expected an RSA public key")
         pn = public_key.public_numbers()
         return cls({1: 3, 3: cls.ALGORITHM, -1: int2bytes(pn.n), -2: int2bytes(pn.e)})
 
@@ -362,11 +385,12 @@ class ES256K(CoseKey):
             raise ValueError("Unsupported elliptic curve")
         ec.EllipticCurvePublicNumbers(
             bytes2int(self[-2]), bytes2int(self[-3]), ec.SECP256K1()
-        ).public_key(_backend).verify(signature, message, ec.ECDSA(self._HASH_ALG))
+        ).public_key().verify(signature, message, ec.ECDSA(self._HASH_ALG))
 
     @classmethod
     def from_cryptography_key(cls, public_key):
-        assert isinstance(public_key, ec.EllipticCurvePublicKey)  # noqa: S101
+        if not isinstance(public_key, ec.EllipticCurvePublicKey):
+            raise TypeError("Expected an elliptic curve public key")
         pn = public_key.public_numbers()
         return cls(
             {
@@ -386,13 +410,13 @@ def _cose2key(cose: CoseKey, curve: ec.EllipticCurve) -> ec.EllipticCurvePublicK
 
 
 # ESP256-split using private key derived by ARKG-P256
-# https://www.ietf.org/archive/id/draft-bradleylundberg-cfrg-arkg-10.html#section-8.3
+# https://www.ietf.org/archive/id/draft-bradleylundberg-cfrg-arkg-11.html#name-cose-algorithms
 ESP256_SPLIT_ARKG_PLACEHOLDER = -65539  # placeholder value
 
 
 class ARKG_P256_PLACEHOLDER(CoseKey):
     """
-    https://www.ietf.org/archive/id/draft-bradleylundberg-cfrg-arkg-10.html#ARKG-P256
+    https://www.ietf.org/archive/id/draft-bradleylundberg-cfrg-arkg-11.html#ARKG-P256
 
     The identifier ARKG-P256 represents the following ARKG instance:
 
@@ -446,14 +470,15 @@ class ARKG_P256_PLACEHOLDER(CoseKey):
         pk_cose = ESP256(
             {
                 1: 2,  # kty: EC
-                3: self[-3],  # alg: derived key alg (key -3) from seed (value -9)
                 -1: 1,
                 -2: point_enc[1 : ln + 1],  # x-coordinate
                 -3: point_enc[1 + ln :],  # y-coordinate
             }
         )
+        if -3 in self:
+            pk_cose[3] = self[-3]  # alg: dkalg (-3) of the public seed
 
-        # COSE_Sign_Args: https://www.ietf.org/archive/id/draft-bradleylundberg-cfrg-arkg-10.html#name-cose-signing-arguments
+        # COSE_Sign_Args: https://www.ietf.org/archive/id/draft-bradleylundberg-cfrg-arkg-11.html#name-cose-signing-arguments
         args = {
             3: ESP256_SPLIT_ARKG_PLACEHOLDER,
             -1: kh,
@@ -478,7 +503,8 @@ if _mldsa:
 
         @classmethod
         def from_cryptography_key(cls, public_key):
-            assert isinstance(public_key, mldsa.MLDSA44PublicKey)  # noqa: S101
+            if not isinstance(public_key, mldsa.MLDSA44PublicKey):
+                raise TypeError("Expected an ML-DSA-44 public key")
             return cls(
                 {
                     1: 7,
@@ -498,7 +524,8 @@ if _mldsa:
 
         @classmethod
         def from_cryptography_key(cls, public_key):
-            assert isinstance(public_key, mldsa.MLDSA65PublicKey)  # noqa: S101
+            if not isinstance(public_key, mldsa.MLDSA65PublicKey):
+                raise TypeError("Expected an ML-DSA-65 public key")
             return cls(
                 {
                     1: 7,
@@ -518,7 +545,8 @@ if _mldsa:
 
         @classmethod
         def from_cryptography_key(cls, public_key):
-            assert isinstance(public_key, mldsa.MLDSA87PublicKey)  # noqa: S101
+            if not isinstance(public_key, mldsa.MLDSA87PublicKey):
+                raise TypeError("Expected an ML-DSA-87 public key")
             return cls(
                 {
                     1: 7,

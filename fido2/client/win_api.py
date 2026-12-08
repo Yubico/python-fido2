@@ -182,6 +182,22 @@ class WebAuthNLargeBlobOperation(_FromString, IntEnum):
 
 
 @unique
+class WebAuthNLargeBlobStatus(_FromString, IntEnum):
+    """Maps to WEBAUTHN_CRED_LARGE_BLOB_STATUS_*."""
+
+    NONE = 0
+    SUCCESS = 1
+    NOT_SUPPORTED = 2
+    INVALID_DATA = 3
+    INVALID_PARAMETER = 4
+    NOT_FOUND = 5
+    MULTIPLE_CREDENTIALS = 6
+    LACK_OF_SPACE = 7
+    PLATFORM_ERROR = 8
+    AUTHENTICATOR_ERROR = 9
+
+
+@unique
 class WebAuthNUserVerification(_FromString, IntEnum):
     """Maps to WEBAUTHN_USER_VERIFICATION_*."""
 

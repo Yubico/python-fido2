@@ -164,6 +164,21 @@ def test_cbor_test_vectors(data, value):
     assert cbor2hex(value) == data
 
 
+@pytest.mark.parametrize("value", [24, 256, 65536, 2**32, b"abc", "abc", b"x" * 24])
+def test_truncated_cbor(value):
+    encoded = cbor.encode(value)
+    for end in range(len(encoded)):
+        with pytest.raises(ValueError):
+            cbor.decode_from(encoded[:end])
+
+
+def test_duplicate_map_key():
+    with pytest.raises(ValueError, match="Duplicate CBOR map key"):
+        cbor.decode(
+            b"\xa2" + cbor.encode("key") + b"\x01" + cbor.encode("key") + b"\x02"
+        )
+
+
 # FIDO Canonical tests
 # As defined in section 6 of:
 # https://fidoalliance.org/specs/fido-v2.0-ps-20170927/fido-client-to-authenticator-protocol-v2.0-ps-20170927.html

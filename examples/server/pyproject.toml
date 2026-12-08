@@ -5,10 +5,10 @@ description = "Example server for python-fido2"
 authors = [
   { name = "Dain Nilsson", email = "dain@yubico.com" }
 ]
-requires-python = ">=3.10, <4"
+requires-python = ">=3.11, <4"
 license = "Apache-2.0"
 dependencies = [
-  "Flask>=2.0,<3",
+  "Flask>=3.1,<4",
   "fido2",
 ]
 

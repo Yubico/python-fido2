@@ -28,7 +28,6 @@
 import unittest
 from datetime import datetime, timedelta
 from importlib.metadata import version
-from unittest.mock import patch
 
 import pytest
 from cryptography import x509
@@ -52,17 +51,13 @@ from fido2.attestation import (
     verify_x509_chain,
 )
 from fido2.ctap2.base import AttestationResponse
-from fido2.webauthn import AuthenticatorData
+from fido2.webauthn import AttestationObject, AuthenticatorData
 
 
-class _LegacyCertificate:
-    def __init__(self, certificate):
-        self._certificate = certificate
-
-    def __getattr__(self, name):
-        if name == "verify_directly_issued_by":
-            raise AttributeError(name)
-        return getattr(self._certificate, name)
+def test_attestation_object_requires_mapping_statement():
+    auth_data = AuthenticatorData.create(bytes(32), AuthenticatorData.FLAG.UP, 0)
+    with pytest.raises(ValueError, match="Attestation statement must be a mapping"):
+        AttestationObject.create("none", auth_data, [])
 
 
 def _certificate_chain(key, algorithm, issuer_name=None):
@@ -91,41 +86,22 @@ def _certificate_chain(key, algorithm, issuer_name=None):
     return [c.public_bytes(serialization.Encoding.DER) for c in (leaf, root)]
 
 
-@pytest.mark.parametrize("legacy", [False, True])
 @pytest.mark.parametrize("key_type", ["rsa", "ec"])
-def test_certificate_chain_verification(key_type, legacy):
+def test_certificate_chain_verification(key_type):
     key = (
         rsa.generate_private_key(public_exponent=65537, key_size=2048)
         if key_type == "rsa"
         else ec.generate_private_key(ec.SECP256R1())
     )
     chain = _certificate_chain(key, hashes.SHA256())
-    certificates = [x509.load_der_x509_certificate(der) for der in chain]
-    if legacy:
-        certificates = [_LegacyCertificate(c) for c in certificates]
-    with patch(
-        "fido2.attestation.base.x509.load_der_x509_certificate",
-        side_effect=certificates,
-    ):
-        verify_x509_chain(chain)
+    verify_x509_chain(chain)
 
     tampered = chain[0][:-1] + bytes([chain[0][-1] ^ 1])
-    certificates = [x509.load_der_x509_certificate(der) for der in (tampered, chain[1])]
-    if legacy:
-        certificates = [_LegacyCertificate(c) for c in certificates]
-    with (
-        patch(
-            "fido2.attestation.base.x509.load_der_x509_certificate",
-            side_effect=certificates,
-        ),
-        pytest.raises(InvalidSignature),
-    ):
+    with pytest.raises(InvalidSignature):
         verify_x509_chain([tampered, chain[1]])
 
 
 def test_certificate_chain_issuer_mismatch():
-    if not hasattr(x509.Certificate, "verify_directly_issued_by"):
-        pytest.skip("Requires cryptography 40 or newer")
     key = ec.generate_private_key(ec.SECP256R1())
     issuer = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "Wrong CA")])
     with pytest.raises(InvalidData):
@@ -393,6 +369,9 @@ ee18128ed50dd7a855e54d2459db005""".replace("\n", "")
         res = attestation.verify(statement, auth_data, client_param)
         self.assertEqual(res.attestation_type, AttestationType.BASIC)
         self.assertEqual(len(res.trust_path), 1)
+
+        with pytest.raises(InvalidData, match="Expected an RSA public key"):
+            attestation.verify(dict(statement, alg=-257), auth_data, client_param)
 
         statement["sig"] = b"a" * len(statement["sig"])
         with self.assertRaises(InvalidSignature):

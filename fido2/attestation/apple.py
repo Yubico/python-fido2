@@ -28,7 +28,6 @@
 from __future__ import annotations
 
 from cryptography import x509
-from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives.constant_time import bytes_eq
 
 from ..utils import sha256
@@ -50,7 +49,7 @@ class AppleAttestation(Attestation):
     def verify(self, statement, auth_data, client_data_hash):
         x5c = statement["x5c"]
         expected_nonce = sha256(auth_data + client_data_hash)
-        cert = x509.load_der_x509_certificate(x5c[0], default_backend())
+        cert = x509.load_der_x509_certificate(x5c[0])
         ext = cert.extensions.get_extension_for_oid(OID_APPLE)
         # Sequence of single element of octet string
         ext_nonce = ext.value.public_bytes()[6:]
