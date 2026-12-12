@@ -55,6 +55,12 @@ class TestCoseKey(unittest.TestCase):
         with self.assertRaisesRegex(TypeError, "Expected an RSA public key"):
             RS256.from_cryptography_key(key)
 
+    def test_parse_rejects_non_mapping(self):
+        for value in ("invalid", b"invalid", 5, [1, 2]):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "COSE key must be a mapping"):
+                    CoseKey.parse(value)  # type: ignore[arg-type]
+
     def test_ES256_parse_verify(self):
         key = CoseKey.parse(cbor.decode(_ES256_KEY))
         self.assertIsInstance(key, ES256)
