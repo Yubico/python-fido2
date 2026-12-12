@@ -1,5 +1,6 @@
 import json
 import logging
+import struct
 import unittest
 import warnings
 from functools import partial
@@ -7,7 +8,7 @@ from typing import Any, Callable, cast
 
 import pytest
 
-from fido2 import features
+from fido2 import cbor, features
 from fido2.server import Fido2Server, reject_cross_origin
 from fido2.utils import websafe_encode
 from fido2.webauthn import (
@@ -313,6 +314,31 @@ def test_registration_requires_mapping_extension_results():
     response = dict(_registration_response(rp, state, credential_data=credential))
     response["clientExtensionResults"] = "invalid"
     with pytest.raises(ValueError, match="Client extension results must be a mapping"):
+        server.register_complete(state, response)
+
+
+@pytest.mark.parametrize("public_key", ["invalid", b"invalid", 5, [1, 2]])
+def test_registration_requires_mapping_public_key(public_key):
+    rp = PublicKeyCredentialRpEntity(name="Example", id="example.com")
+    server = Fido2Server(rp, verify_top_origin=reject_cross_origin)
+    _, state = server.register_begin(USER)
+    credential = AttestedCredentialData(_ATT_CRED_DATA)
+    credential_data = (
+        credential.aaguid
+        + struct.pack(">H", len(credential.credential_id))
+        + credential.credential_id
+        + cbor.encode(public_key)
+    )
+    flags = AuthenticatorData.FLAG.UP | AuthenticatorData.FLAG.AT
+    auth_data = cast(bytes, rp.id_hash) + struct.pack(">BI", flags, 0) + credential_data
+    response = dict(_registration_response(rp, state))
+    response["response"] = {
+        **response["response"],
+        "attestationObject": websafe_encode(
+            cbor.encode({"fmt": "none", "attStmt": {}, "authData": auth_data})
+        ),
+    }
+    with pytest.raises(ValueError, match="Error parsing field attestation_object"):
         server.register_complete(state, response)
 
 

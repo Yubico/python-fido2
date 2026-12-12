@@ -115,6 +115,8 @@ class CoseKey(dict):
     @staticmethod
     def parse(cose: Mapping[int, Any]) -> CoseKey:
         """Create a CoseKey from a dict"""
+        if not isinstance(cose, Mapping):
+            raise ValueError("COSE key must be a mapping")
         alg = cose.get(3)
         if not alg:
             raise ValueError("COSE alg identifier must be provided.")
