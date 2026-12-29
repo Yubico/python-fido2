@@ -438,6 +438,8 @@ class MdsAttestationVerifier(AttestationVerifier):
         return None
 
     def ca_lookup(self, attestation_result, auth_data):
+        if not attestation_result.trust_path:
+            return None
         assert auth_data.credential_data is not None  # noqa: S101
         aaguid = auth_data.credential_data.aaguid
         if aaguid:

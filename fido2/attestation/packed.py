@@ -86,21 +86,24 @@ class PackedAttestation(Attestation):
         if "ecdaaKeyId" in statement:
             raise NotImplementedError("ECDAA not implemented")
         alg = statement["alg"]
-        x5c = statement.get("x5c")
         assert auth_data.credential_data is not None  # noqa: S101
-        if x5c:
+        if "x5c" in statement:
+            x5c = statement["x5c"]
+            if not x5c:
+                raise InvalidData("x5c must not be empty")
             cert = x509.load_der_x509_certificate(x5c[0])
             _validate_packed_cert(cert, auth_data.credential_data.aaguid)
 
             pub_key = CoseKey.for_alg(alg).from_cryptography_key(cert.public_key())
             att_type = AttestationType.BASIC
         else:
+            x5c = []
             pub_key = CoseKey.parse(auth_data.credential_data.public_key)
             if pub_key.ALGORITHM != alg:
                 raise InvalidData("Wrong algorithm of public key!")
             att_type = AttestationType.SELF
         try:
             pub_key.verify(auth_data + client_data_hash, statement["sig"])
-            return AttestationResult(att_type, x5c or [])
+            return AttestationResult(att_type, x5c)
         except _InvalidSignature:
             raise InvalidSignature()

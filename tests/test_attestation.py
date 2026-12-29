@@ -40,6 +40,7 @@ from fido2.attestation import (
     AppleAttestation,
     Attestation,
     AttestationType,
+    AttestationVerifier,
     FidoU2FAttestation,
     InvalidData,
     InvalidSignature,
@@ -48,10 +49,16 @@ from fido2.attestation import (
     TpmAttestation,
     UnsupportedAttestation,
     UnsupportedType,
+    UntrustedAttestation,
     verify_x509_chain,
 )
+from fido2.cose import ES256
 from fido2.ctap2.base import AttestationResponse
-from fido2.webauthn import AttestationObject, AuthenticatorData
+from fido2.webauthn import (
+    AttestationObject,
+    AttestedCredentialData,
+    AuthenticatorData,
+)
 
 
 def test_attestation_object_requires_mapping_statement():
@@ -448,3 +455,352 @@ def test_mldsa87_attestation():
     packed = PackedAttestation()
 
     packed.verify(att_resp.att_stmt, att_resp.auth_data, client_data_hash)
+
+
+def _build_cert(
+    subject_cn,
+    issuer_cn,
+    subject_key,
+    issuer_key,
+    *,
+    serial=1,
+    basic_constraints=None,
+    key_usage=None,
+):
+    now = datetime(2026, 1, 1)
+    builder = (
+        x509.CertificateBuilder()
+        .subject_name(
+            x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, subject_cn)])
+        )
+        .issuer_name(
+            x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, issuer_cn)])
+        )
+        .public_key(subject_key.public_key())
+        .serial_number(serial)
+        .not_valid_before(now)
+        .not_valid_after(now + timedelta(days=365))
+    )
+    if basic_constraints is not None:
+        builder = builder.add_extension(basic_constraints, critical=True)
+    if key_usage is not None:
+        builder = builder.add_extension(key_usage, critical=True)
+    return builder.sign(issuer_key, hashes.SHA256()).public_bytes(
+        serialization.Encoding.DER
+    )
+
+
+def _key_usage(*, key_cert_sign: bool) -> x509.KeyUsage:
+    return x509.KeyUsage(
+        digital_signature=not key_cert_sign,
+        content_commitment=False,
+        key_encipherment=False,
+        data_encipherment=False,
+        key_agreement=False,
+        key_cert_sign=key_cert_sign,
+        crl_sign=False,
+        encipher_only=False,
+        decipher_only=False,
+    )
+
+
+def test_certificate_chain_too_short():
+    key = ec.generate_private_key(ec.SECP256R1())
+    root = _build_cert(
+        "Root CA",
+        "Root CA",
+        key,
+        key,
+        basic_constraints=x509.BasicConstraints(ca=True, path_length=None),
+    )
+    with pytest.raises(InvalidData):
+        verify_x509_chain([])
+    with pytest.raises(InvalidData):
+        verify_x509_chain([root])
+
+
+def test_certificate_chain_intermediate_constraints():
+    root_key = ec.generate_private_key(ec.SECP256R1())
+    inter_key = ec.generate_private_key(ec.SECP256R1())
+    leaf_key = ec.generate_private_key(ec.SECP256R1())
+
+    root = _build_cert(
+        "Root CA",
+        "Root CA",
+        root_key,
+        root_key,
+        serial=1,
+        basic_constraints=x509.BasicConstraints(ca=True, path_length=None),
+        key_usage=_key_usage(key_cert_sign=True),
+    )
+    leaf = _build_cert(
+        "Leaf",
+        "Intermediate CA",
+        leaf_key,
+        inter_key,
+        serial=3,
+        basic_constraints=x509.BasicConstraints(ca=False, path_length=None),
+    )
+
+    # Valid intermediate with BasicConstraints(ca=True) and keyCertSign
+    inter_valid = _build_cert(
+        "Intermediate CA",
+        "Root CA",
+        inter_key,
+        root_key,
+        serial=2,
+        basic_constraints=x509.BasicConstraints(ca=True, path_length=None),
+        key_usage=_key_usage(key_cert_sign=True),
+    )
+    verify_x509_chain([leaf, inter_valid, root])
+
+    # Valid intermediate with BasicConstraints(ca=True) and no KeyUsage extension
+    inter_no_ku = _build_cert(
+        "Intermediate CA",
+        "Root CA",
+        inter_key,
+        root_key,
+        serial=2,
+        basic_constraints=x509.BasicConstraints(ca=True, path_length=None),
+    )
+    verify_x509_chain([leaf, inter_no_ku, root])
+
+    # Missing BasicConstraints on intermediate
+    inter_no_bc = _build_cert(
+        "Intermediate CA", "Root CA", inter_key, root_key, serial=2
+    )
+    with pytest.raises(InvalidData, match="missing BasicConstraints"):
+        verify_x509_chain([leaf, inter_no_bc, root])
+
+    # Intermediate with BasicConstraints(ca=False)
+    inter_not_ca = _build_cert(
+        "Intermediate CA",
+        "Root CA",
+        inter_key,
+        root_key,
+        serial=2,
+        basic_constraints=x509.BasicConstraints(ca=False, path_length=None),
+    )
+    with pytest.raises(InvalidData, match="CA=true"):
+        verify_x509_chain([leaf, inter_not_ca, root])
+
+    # Intermediate with KeyUsage present but keyCertSign=False
+    inter_bad_ku = _build_cert(
+        "Intermediate CA",
+        "Root CA",
+        inter_key,
+        root_key,
+        serial=2,
+        basic_constraints=x509.BasicConstraints(ca=True, path_length=None),
+        key_usage=_key_usage(key_cert_sign=False),
+    )
+    with pytest.raises(InvalidData, match="keyCertSign"):
+        verify_x509_chain([leaf, inter_bad_ku, root])
+
+
+def test_certificate_chain_path_length():
+    root_key = ec.generate_private_key(ec.SECP256R1())
+    inter1_key = ec.generate_private_key(ec.SECP256R1())
+    inter2_key = ec.generate_private_key(ec.SECP256R1())
+    leaf_key = ec.generate_private_key(ec.SECP256R1())
+
+    # Root with path_length=0 allows leaf directly and self-issued root duplicate,
+    # but rejects any non-self-issued intermediate CA.
+    root_p0 = _build_cert(
+        "Root CA",
+        "Root CA",
+        root_key,
+        root_key,
+        serial=1,
+        basic_constraints=x509.BasicConstraints(ca=True, path_length=0),
+    )
+    leaf_from_root = _build_cert(
+        "Leaf",
+        "Root CA",
+        leaf_key,
+        root_key,
+        serial=2,
+        basic_constraints=x509.BasicConstraints(ca=False, path_length=None),
+    )
+    verify_x509_chain([leaf_from_root, root_p0])
+    verify_x509_chain([leaf_from_root, root_p0, root_p0])
+
+    inter_under_p0 = _build_cert(
+        "Inter 1",
+        "Root CA",
+        inter1_key,
+        root_key,
+        serial=3,
+        basic_constraints=x509.BasicConstraints(ca=True, path_length=None),
+    )
+    leaf_from_inter1 = _build_cert(
+        "Leaf",
+        "Inter 1",
+        leaf_key,
+        inter1_key,
+        serial=4,
+        basic_constraints=x509.BasicConstraints(ca=False, path_length=None),
+    )
+    with pytest.raises(InvalidData, match="path length"):
+        verify_x509_chain([leaf_from_inter1, inter_under_p0, root_p0])
+
+    # Intermediate with path_length=0 rejects subordinate non-self-issued CA,
+    # but allows a self-issued rollover CA with the same subject DN.
+    root_unbounded = _build_cert(
+        "Root CA",
+        "Root CA",
+        root_key,
+        root_key,
+        serial=1,
+        basic_constraints=x509.BasicConstraints(ca=True, path_length=None),
+    )
+    inter1_p0 = _build_cert(
+        "Inter 1",
+        "Root CA",
+        inter1_key,
+        root_key,
+        serial=2,
+        basic_constraints=x509.BasicConstraints(ca=True, path_length=0),
+    )
+    verify_x509_chain([leaf_from_inter1, inter1_p0, root_unbounded])
+
+    inter2 = _build_cert(
+        "Inter 2",
+        "Inter 1",
+        inter2_key,
+        inter1_key,
+        serial=3,
+        basic_constraints=x509.BasicConstraints(ca=True, path_length=None),
+    )
+    leaf_from_inter2 = _build_cert(
+        "Leaf",
+        "Inter 2",
+        leaf_key,
+        inter2_key,
+        serial=4,
+        basic_constraints=x509.BasicConstraints(ca=False, path_length=None),
+    )
+    with pytest.raises(InvalidData, match="path length"):
+        verify_x509_chain([leaf_from_inter2, inter2, inter1_p0, root_unbounded])
+
+    inter1_rollover = _build_cert(
+        "Inter 1",
+        "Inter 1",
+        inter2_key,
+        inter1_key,
+        serial=5,
+        basic_constraints=x509.BasicConstraints(ca=True, path_length=None),
+    )
+    leaf_from_rollover = _build_cert(
+        "Leaf",
+        "Inter 1",
+        leaf_key,
+        inter2_key,
+        serial=6,
+        basic_constraints=x509.BasicConstraints(ca=False, path_length=None),
+    )
+    verify_x509_chain([leaf_from_rollover, inter1_rollover, inter1_p0, root_unbounded])
+
+    # Root with path_length=1 allows one intermediate, rejects two.
+    root_p1 = _build_cert(
+        "Root CA",
+        "Root CA",
+        root_key,
+        root_key,
+        serial=1,
+        basic_constraints=x509.BasicConstraints(ca=True, path_length=1),
+    )
+    inter1_unbounded = _build_cert(
+        "Inter 1",
+        "Root CA",
+        inter1_key,
+        root_key,
+        serial=2,
+        basic_constraints=x509.BasicConstraints(ca=True, path_length=None),
+    )
+    verify_x509_chain([leaf_from_inter1, inter1_unbounded, root_p1])
+    with pytest.raises(InvalidData, match="path length"):
+        verify_x509_chain([leaf_from_inter2, inter2, inter1_unbounded, root_p1])
+
+    # Intermediate cannot widen a tighter path_length set by an ancestor CA.
+    inter1_wider = _build_cert(
+        "Inter 1",
+        "Root CA",
+        inter1_key,
+        root_key,
+        serial=2,
+        basic_constraints=x509.BasicConstraints(ca=True, path_length=5),
+    )
+    with pytest.raises(InvalidData, match="path length"):
+        verify_x509_chain([leaf_from_inter2, inter2, inter1_wider, root_p1])
+
+    # Intermediate with path_length=1 allows one subordinate CA (path_length=0).
+    inter1_p1 = _build_cert(
+        "Inter 1",
+        "Root CA",
+        inter1_key,
+        root_key,
+        serial=2,
+        basic_constraints=x509.BasicConstraints(ca=True, path_length=1),
+    )
+    inter2_p0 = _build_cert(
+        "Inter 2",
+        "Inter 1",
+        inter2_key,
+        inter1_key,
+        serial=3,
+        basic_constraints=x509.BasicConstraints(ca=True, path_length=0),
+    )
+    verify_x509_chain([leaf_from_inter2, inter2_p0, inter1_p1, root_unbounded])
+
+
+def _packed_self_attestation(aaguid=bytes(16)):
+    key = ec.generate_private_key(ec.SECP256R1())
+    cred_data = AttestedCredentialData.create(
+        aaguid, b"credential_id", ES256.from_cryptography_key(key.public_key())
+    )
+    auth_data = AuthenticatorData.create(
+        bytes(32), AuthenticatorData.FLAG.UP | AuthenticatorData.FLAG.AT, 0, cred_data
+    )
+    client_data_hash = b"\x01" * 32
+    sig = key.sign(auth_data + client_data_hash, ec.ECDSA(hashes.SHA256()))
+    return auth_data, client_data_hash, {"alg": ES256.ALGORITHM, "sig": sig}
+
+
+def test_packed_self_attestation_and_empty_x5c():
+    auth_data, client_data_hash, statement = _packed_self_attestation()
+    packed = PackedAttestation()
+
+    res = packed.verify(statement, auth_data, client_data_hash)
+    assert res.attestation_type == AttestationType.SELF
+    assert res.trust_path == []
+
+    with pytest.raises(InvalidData, match="x5c must not be empty"):
+        packed.verify(dict(statement, x5c=[]), auth_data, client_data_hash)
+
+
+def test_attestation_verifier_rejects_empty_trust_path():
+    root_key = ec.generate_private_key(ec.SECP256R1())
+    root = _build_cert(
+        "Root CA",
+        "Root CA",
+        root_key,
+        root_key,
+        basic_constraints=x509.BasicConstraints(ca=True, path_length=None),
+    )
+
+    class StaticCaVerifier(AttestationVerifier):
+        def ca_lookup(self, attestation_result, auth_data):
+            return root
+
+    auth_data, client_data_hash, statement = _packed_self_attestation()
+    att_obj = AttestationObject.create("packed", auth_data, statement)
+
+    verifier = StaticCaVerifier()
+    with pytest.raises(UntrustedAttestation):
+        verifier.verify_attestation(att_obj, client_data_hash)
+
+    none_att_obj = AttestationObject.create("none", auth_data, {})
+    none_verifier = StaticCaVerifier(attestation_types=[NoneAttestation()])
+    with pytest.raises(UntrustedAttestation):
+        none_verifier.verify_attestation(none_att_obj, client_data_hash)
