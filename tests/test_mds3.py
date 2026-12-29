@@ -2,14 +2,28 @@ import json
 from base64 import b64decode
 
 import pytest
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
 
+from fido2.attestation import (
+    AttestationResult,
+    AttestationType,
+    InvalidData,
+    UntrustedAttestation,
+)
+from fido2.cose import ES256
 from fido2.mds3 import (
     MdsAttestationVerifier,
     MetadataStatement,
     VerificationMethodDescriptor,
     parse_blob,
 )
-from fido2.utils import websafe_decode
+from fido2.utils import websafe_decode, websafe_encode
+from fido2.webauthn import (
+    AttestationObject,
+    AttestedCredentialData,
+    AuthenticatorData,
+)
 
 # Example data from:
 # https://fidoalliance.org/specs/mds/fido-metadata-service-v3.0-ps-20210518.html#examples
@@ -355,3 +369,41 @@ def test_lookup_filter_does_not_affect_find_entry_by_aaguid():
         data, attestation_filter=lambda e, _: e.aaguid != AAGUID
     )
     assert mds.find_entry_by_aaguid(AAGUID)
+
+
+def test_mds_verifier_rejects_empty_trust_path():
+    data = parse_blob(EXAMPLE_BLOB, EXAMPLE_CA)
+    mds = MdsAttestationVerifier(data)
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    cred_data = AttestedCredentialData.create(
+        AAGUID, b"credential_id", ES256.from_cryptography_key(key.public_key())
+    )
+    auth_data = AuthenticatorData.create(
+        bytes(32), AuthenticatorData.FLAG.UP | AuthenticatorData.FLAG.AT, 0, cred_data
+    )
+    client_data_hash = b"\x02" * 32
+    sig = key.sign(auth_data + client_data_hash, ec.ECDSA(hashes.SHA256()))
+    att_obj = AttestationObject.create(
+        "packed", auth_data, {"alg": ES256.ALGORITHM, "sig": sig}
+    )
+
+    assert mds.ca_lookup(AttestationResult(AttestationType.SELF, []), auth_data) is None
+    with pytest.raises(UntrustedAttestation):
+        mds.verify_attestation(att_obj, client_data_hash)
+    assert mds.find_entry(att_obj, client_data_hash) is None
+
+
+def test_parse_blob_rejects_empty_x5c():
+    header_b64, payload_b64, sig_b64 = EXAMPLE_BLOB.split(b".")
+    header = json.loads(websafe_decode(header_b64))
+    header["x5c"] = []
+    tampered = b".".join(
+        [
+            websafe_encode(json.dumps(header).encode()).encode(),
+            payload_b64,
+            sig_b64,
+        ]
+    )
+    with pytest.raises(InvalidData):
+        parse_blob(tampered, EXAMPLE_CA)

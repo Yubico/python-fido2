@@ -105,17 +105,73 @@ def verify_x509_chain(chain: list[bytes]) -> None:
     """Verifies a chain of certificates.
 
     Checks that the first item in the chain is issued by the next, and so on.
-    The first item is the leaf, the last is the root.
+    The first item is the leaf, the last is the root. Intermediate certificates
+    are validated against RFC 5280 BasicConstraints, path length constraints,
+    and KeyUsage (when present).
     """
+    if len(chain) < 2:
+        raise InvalidData("Certificate chain must contain at least two certificates")
+
     certs = [x509.load_der_x509_certificate(der) for der in chain]
-    cert = certs.pop(0)
-    while certs:
-        child = cert
-        cert = certs.pop(0)
+    root = certs[-1]
+    max_path_length: int | None = None
+    try:
         try:
-            child.verify_directly_issued_by(cert)
-        except _InvalidSignature:
-            raise InvalidSignature()
+            max_path_length = root.extensions.get_extension_for_class(
+                x509.BasicConstraints
+            ).value.path_length
+        except x509.ExtensionNotFound:
+            pass
+
+        issuer = root
+        for idx in range(len(certs) - 2, -1, -1):
+            cert = certs[idx]
+            try:
+                cert.verify_directly_issued_by(issuer)
+            except _InvalidSignature:
+                raise InvalidSignature()
+
+            if idx > 0:
+                exts = cert.extensions
+                try:
+                    bc = exts.get_extension_for_class(x509.BasicConstraints).value
+                except x509.ExtensionNotFound:
+                    raise InvalidData(
+                        "Intermediate certificate is missing BasicConstraints"
+                    )
+                if not bc.ca:
+                    raise InvalidData(
+                        "Intermediate certificate must have BasicConstraints CA=true"
+                    )
+
+                try:
+                    ku = exts.get_extension_for_class(x509.KeyUsage).value
+                except x509.ExtensionNotFound:
+                    pass
+                else:
+                    if not ku.key_cert_sign:
+                        raise InvalidData(
+                            "Intermediate certificate KeyUsage must include keyCertSign"
+                        )
+
+                # RFC 5280 section 6.1.4(l): self-issued certificates do not count
+                # against max_path_length.
+                if cert.subject != cert.issuer and max_path_length is not None:
+                    if max_path_length == 0:
+                        raise InvalidData(
+                            "Certificate chain exceeds path length constraint"
+                        )
+                    max_path_length -= 1
+
+                # RFC 5280 section 6.1.4(m): tighten max_path_length if specified.
+                if bc.path_length is not None and (
+                    max_path_length is None or bc.path_length < max_path_length
+                ):
+                    max_path_length = bc.path_length
+
+            issuer = cert
+    except x509.DuplicateExtension as e:
+        raise InvalidData(e)
 
 
 class Attestation(abc.ABC):
@@ -226,6 +282,9 @@ class AttestationVerifier(abc.ABC):
             attestation_object.auth_data,
             client_data_hash,
         )
+
+        if not result.trust_path:
+            raise UntrustedAttestation("No trust path found for Authenticator")
 
         # Lookup CA to use for trust path verification
         ca = self.ca_lookup(result, attestation_object.auth_data)
