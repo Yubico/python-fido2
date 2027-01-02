@@ -230,6 +230,7 @@ def get_descriptor(path):
             )
     raise ValueError("Device not found")
 
+
 # Cache for continuously failing devices
 _failed_cache: set[str] = set()
 _failed_cache_lock = threading.Lock()
@@ -284,4 +285,3 @@ def list_descriptors():
             _failed_cache.difference_update(stale)
 
     return descriptors
-
