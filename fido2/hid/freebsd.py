@@ -38,6 +38,7 @@ import os
 import re
 import struct
 import sys
+import threading
 from array import array
 from ctypes.util import find_library
 from dataclasses import dataclass
@@ -232,10 +233,12 @@ def get_descriptor(path):
 
 # Cache for continuously failing devices
 _failed_cache: set[str] = set()
+_failed_cache_lock = threading.Lock()
 
 
 def list_descriptors():
-    stale = set(_failed_cache)
+    with _failed_cache_lock:
+        stale = set(_failed_cache)
     descriptors = []
     for hidraw in glob.glob(devdir + "hidraw?*"):
         stale.discard(hidraw)
@@ -244,9 +247,12 @@ def list_descriptors():
         except ValueError:
             pass  # Not a CTAP device, ignore
         except Exception:
-            if hidraw not in _failed_cache:
+            with _failed_cache_lock:
+                newly_failed = hidraw not in _failed_cache
+                if newly_failed:
+                    _failed_cache.add(hidraw)
+            if newly_failed:
                 logger.debug("Failed opening device %s", hidraw, exc_info=True)
-                _failed_cache.add(hidraw)
 
     if not descriptors:
         for dev in _enumerate():
@@ -264,13 +270,18 @@ def list_descriptors():
             except ValueError:
                 pass  # Not a CTAP device, ignore
             except Exception:
-                if dev.path not in _failed_cache:
+                with _failed_cache_lock:
+                    newly_failed = dev.path not in _failed_cache
+                    if newly_failed:
+                        _failed_cache.add(dev.path)
+                if newly_failed:
                     logger.debug(
                         "Failed opening HID device %s", dev.path, exc_info=True
                     )
-                    _failed_cache.add(dev.path)
 
     # Remove entries from the cache that were not seen
-    _failed_cache.difference_update(stale)
+    if stale:
+        with _failed_cache_lock:
+            _failed_cache.difference_update(stale)
 
     return descriptors

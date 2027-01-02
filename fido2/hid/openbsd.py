@@ -23,6 +23,7 @@ import os
 import os.path
 import select
 import sys
+import threading
 from ctypes import Structure, c_char, c_int, c_uint8, c_uint16, c_uint32
 
 from .base import FileCtapHidConnection, HidDescriptor
@@ -116,10 +117,12 @@ def get_descriptor(path):
 
 # Cache for continuously failing devices
 _failed_cache: set[str] = set()
+_failed_cache_lock = threading.Lock()
 
 
 def list_descriptors():
-    stale = set(_failed_cache)
+    with _failed_cache_lock:
+        stale = set(_failed_cache)
     descriptors = []
     for dev in os.listdir(FIDO_DEVS):
         path = os.path.join(FIDO_DEVS, dev)
@@ -127,7 +130,16 @@ def list_descriptors():
         try:
             descriptors.append(get_descriptor(path))
         except Exception:
-            if path not in _failed_cache:
+            with _failed_cache_lock:
+                newly_failed = path not in _failed_cache
+                if newly_failed:
+                    _failed_cache.add(path)
+            if newly_failed:
                 logger.debug("Failed opening FIDO device %s", path, exc_info=True)
-                _failed_cache.add(path)
+
+    # Remove entries from the cache that were not seen
+    if stale:
+        with _failed_cache_lock:
+            _failed_cache.difference_update(stale)
+
     return descriptors
