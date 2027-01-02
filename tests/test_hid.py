@@ -106,6 +106,7 @@ def test_successful_open_transfers_connection_to_device(enumerate_devices):
     device.close()
     connection.close.assert_called_once_with()
 
+
 def _patch_posix_backend(backend, paths_fn, get_desc_fn):
     """Return a context manager patching device discovery and descriptor reads."""
     from contextlib import ExitStack
@@ -253,6 +254,7 @@ def test_failed_cache_concurrent_mutation_and_eviction(backend):
     with stack2, patch.object(mod2, "_failed_cache", set(all_paths)):
         assert mod2.list_descriptors() == []
         assert mod2._failed_cache == set()
+
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX HID backends")
 def test_freebsd_uhid_fallback_failed_cache_thread_safe():
