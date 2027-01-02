@@ -22,6 +22,7 @@ import os
 import select
 import struct
 import sys
+import threading
 from ctypes import (
     Structure,
     c_char,
@@ -87,34 +88,45 @@ USB_HID_SET_RAW = 0x80046802  # _IOW('h', 2, int)
 
 
 # Cache for continuously failing devices
-# XXX not thread-safe
 _failed_cache: set[str] = set()
+_failed_cache_lock = threading.Lock()
 
 
 def list_descriptors():
-    stale = set(_failed_cache)
+    with _failed_cache_lock:
+        stale = set(_failed_cache)
     descriptors = []
 
     for i in range(100):
         path = "/dev/uhid%d" % (i,)
-        stale.discard(path)
         try:
             desc = get_descriptor(path)
         except OSError as e:
             if e.errno == errno.ENOENT:
                 break
-            if path not in _failed_cache:
+            stale.discard(path)
+            with _failed_cache_lock:
+                newly_failed = path not in _failed_cache
+                if newly_failed:
+                    _failed_cache.add(path)
+            if newly_failed:
                 logger.debug("Failed opening FIDO device %s", path, exc_info=True)
-                _failed_cache.add(path)
             continue
         except Exception:
-            if path not in _failed_cache:
+            stale.discard(path)
+            with _failed_cache_lock:
+                newly_failed = path not in _failed_cache
+                if newly_failed:
+                    _failed_cache.add(path)
+            if newly_failed:
                 logger.debug("Failed opening FIDO device %s", path, exc_info=True)
-                _failed_cache.add(path)
             continue
+        stale.discard(path)
         descriptors.append(desc)
 
-    _failed_cache.difference_update(stale)
+    if stale:
+        with _failed_cache_lock:
+            _failed_cache.difference_update(stale)
     return descriptors
 
 
